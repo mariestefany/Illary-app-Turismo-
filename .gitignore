@@ -1,0 +1,28 @@
+# Android / Gradle / IDE
+.gradle/
+build/
+app/build/
+app/app/build/
+app/.gradle/
+app/.idea/
+*.iml
+local.properties
+app/local.properties
+*.keystore
+*.jks
+.cxx/
+captures/
+*.apk
+*.aab
+
+# Python / Backend
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+backend/.env
+
+# OS
+.DS_Store
+Thumbs.db
