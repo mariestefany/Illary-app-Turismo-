@@ -3,12 +3,19 @@ package com.illary.app.prototipo.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.illary.app.data.AuthRepository
+import com.illary.app.data.CatalogoRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlin.random.Random
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import com.illary.app.prototipo.data.DatosDemo
 import com.illary.app.prototipo.model.Capitulo
@@ -32,6 +39,7 @@ private const val DUENO_DEMO = 1
 @HiltViewModel
 class IllariViewModel @Inject constructor(
     private val auth: AuthRepository,
+    private val catalogo: CatalogoRepository,
 ) : ViewModel() {
 
     private var cargando = false
@@ -56,7 +64,10 @@ class IllariViewModel @Inject constructor(
     val paradas = mutableStateListOf<Int>()
     val rutas: List<Ruta> = DatosDemo.rutas
 
-    private var siguienteId = 20
+    // Lugares y reseñas de ejemplo: no pertenecen a ninguna cuenta real
+    private val lugaresDemo = DatosDemo.lugares.map { it.copy(duenoId = 0) }
+
+    private fun nuevoId() = Random.nextInt(1000, Int.MAX_VALUE)
 
     val rol: Rol
         get() = usuario?.rol ?: Rol.TURISTA
@@ -75,6 +86,49 @@ class IllariViewModel @Inject constructor(
                 usuario = it
                 vista = null
             }
+        }
+    }
+
+    // Cada vez que cambia la cuenta, vuelve a escuchar sus datos en Firestore
+    init {
+        viewModelScope.launch {
+            snapshotFlow { usuario }.collectLatest { actual ->
+                val rolActual = actual?.rol ?: Rol.TURISTA
+                reservas.clear()
+                coroutineScope {
+                    launch {
+                        recibir(catalogo.observarLugares(rolActual)) {
+                            lugares.clear()
+                            lugares.addAll(lugaresDemo + it)
+                        }
+                    }
+                    launch {
+                        recibir(catalogo.observarResenas(rolActual)) {
+                            resenas.clear()
+                            resenas.addAll(DatosDemo.resenas + it)
+                        }
+                    }
+                    launch {
+                        recibir(catalogo.observarReservas(rolActual)) {
+                            reservas.clear()
+                            reservas.addAll(it)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun <T> recibir(datos: Flow<List<T>>, usar: (List<T>) -> Unit) {
+        datos.catch { mensaje = "No se pudieron cargar los datos: ${it.localizedMessage}" }
+            .collect { usar(it) }
+    }
+
+    private fun guardar(exito: String, accion: suspend () -> Unit) {
+        viewModelScope.launch {
+            runCatching { accion() }
+                .onSuccess { mensaje = exito }
+                .onFailure { mensaje = "No se pudo guardar: ${it.localizedMessage}" }
         }
     }
 
@@ -191,12 +245,13 @@ class IllariViewModel @Inject constructor(
         val texto = comentario.trim()
 
         if (texto.length < 3) return "Escribe al menos 3 letras de comentario."
-        if (resenas.any { it.lugarId == lugarId && it.autor == AUTOR_PROPIO }) {
+        val autor = usuario?.nombre ?: return "Inicia sesión para escribir una reseña."
+        if (resenas.any { it.lugarId == lugarId && it.autor == autor }) {
             return "Ya registraste una reseña para este lugar."
         }
 
-        resenas.add(Resena(siguienteId++, lugarId, AUTOR_PROPIO, puntaje, texto, "publicado"))
-        mensaje = "Reseña publicada."
+        val resena = Resena(nuevoId(), lugarId, autor, puntaje, texto, "publicado")
+        guardar("Reseña publicada.") { catalogo.publicarResena(resena) }
         vista = Destino.Detalle(lugarId)
         return null
     }
@@ -213,8 +268,8 @@ class IllariViewModel @Inject constructor(
         if (f.isEmpty()) return "Elige una fecha para continuar."
         if (runCatching { LocalDate.parse(f) }.isFailure) return "Escribe la fecha como AAAA-MM-DD."
 
-        reservas.add(Reserva(siguienteId++, lugarId, f, personas, nota.trim(), "pendiente"))
-        mensaje = "Solicitud enviada. El negocio debe confirmarla."
+        val reserva = Reserva(nuevoId(), lugarId, f, personas, nota.trim(), "pendiente")
+        guardar("Solicitud enviada. El negocio debe confirmarla.") { catalogo.crearReserva(reserva) }
         vista = null
         tab = Tab.RESERVAS
         return null
@@ -228,11 +283,7 @@ class IllariViewModel @Inject constructor(
         }
 
     fun cambiarEstado(id: Int, estado: String) {
-        val i = reservas.indexOfFirst { it.id == id }
-        if (i < 0) return
-
-        reservas[i] = reservas[i].copy(estado = estado)
-        mensaje = "Reserva $estado."
+        guardar("Reserva $estado.") { catalogo.cambiarEstadoReserva(id, estado) }
     }
 
     // Itinerario y rutas
@@ -290,9 +341,9 @@ class IllariViewModel @Inject constructor(
         val n = nombre.trim()
         if (n.isEmpty()) return "Escribe el nombre del negocio."
 
-        lugares.add(
+        val negocio =
             Lugar(
-                id = siguienteId++,
+                id = nuevoId(),
                 nombre = n,
                 tipo = tipo,
                 emoji = "📍",
@@ -302,28 +353,15 @@ class IllariViewModel @Inject constructor(
                 x = 0.52f,
                 y = 0.58f,
             )
-        )
-        mensaje = "Enviado a revisión. Un admin debe aprobarlo."
+        guardar("Enviado a revisión. Un admin debe aprobarlo.") { catalogo.crearLugar(negocio) }
         return null
     }
 
     fun aprobar(id: Int) {
-        val i = lugares.indexOfFirst { it.id == id }
-        if (i < 0) return
-
-        lugares[i] = lugares[i].copy(estado = "publicado")
-        mensaje = "Negocio publicado."
+        guardar("Negocio publicado.") { catalogo.aprobarLugar(id) }
     }
 
     fun ocultar(id: Int) {
-        val i = resenas.indexOfFirst { it.id == id }
-        if (i < 0) return
-
-        resenas[i] = resenas[i].copy(estado = "oculto")
-        mensaje = "Reseña oculta."
-    }
-
-    private companion object {
-        const val AUTOR_PROPIO = "Tú"
+        guardar("Reseña oculta.") { catalogo.ocultarResena(id) }
     }
 }
