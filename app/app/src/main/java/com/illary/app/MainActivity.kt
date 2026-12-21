@@ -6,9 +6,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.illary.app.prototipo.ui.navigation.IllariApp
 import com.illary.app.prototipo.ui.theme.IllariTheme
+import dagger.hilt.android.AndroidEntryPoint
 
-// Sin @AndroidEntryPoint: la interfaz de demo no usa Hilt.
-// Cuando conectes los ViewModels con hiltViewModel(), vuelve a ponerlo.
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {

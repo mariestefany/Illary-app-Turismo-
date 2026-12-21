@@ -5,6 +5,11 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.illary.app.data.AuthRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
+import kotlinx.coroutines.launch
 import com.illary.app.prototipo.data.DatosDemo
 import com.illary.app.prototipo.model.Capitulo
 import com.illary.app.prototipo.model.Lugar
@@ -19,13 +24,17 @@ import java.time.LocalDate
 import java.util.Locale
 
 private const val DUENO_DEMO = 1
-private const val CORREO_YA_REGISTRADO = "viajero@illary.pe"
 
 /**
  * Estado en memoria que replica la lógica del prototipo (el objeto `S`).
  * Cada función que devuelve String? devuelve el mensaje de error, o null si salió bien.
  */
-class IllariViewModel : ViewModel() {
+@HiltViewModel
+class IllariViewModel @Inject constructor(
+    private val auth: AuthRepository,
+) : ViewModel() {
+
+    private var cargando = false
 
     var usuario by mutableStateOf<Usuario?>(null)
         private set
@@ -59,6 +68,16 @@ class IllariViewModel : ViewModel() {
             Rol.ADMIN -> listOf(Tab.INICIO, Tab.ADMIN, Tab.PERFIL)
         }
 
+    // Recupera la sesión guardada por Firebase al abrir la app
+    init {
+        viewModelScope.launch {
+            runCatching { auth.usuarioActual() }.getOrNull()?.let {
+                usuario = it
+                vista = null
+            }
+        }
+    }
+
     // Navegación
 
     fun irTab(destino: Tab) {
@@ -89,7 +108,7 @@ class IllariViewModel : ViewModel() {
 
     // Cuenta
 
-    fun registrar(nombre: String, correo: String, clave: String, rol: Rol): String? {
+    fun registrar(nombre: String, correo: String, clave: String, rol: Rol, onError: (String?) -> Unit) {
         val n = nombre.trim()
         val e = correo.trim()
 
@@ -97,40 +116,42 @@ class IllariViewModel : ViewModel() {
             n.length < 2 -> "Escribe tu nombre (mínimo 2 letras)."
             !correoValido(e) -> "Escribe un correo válido, por ejemplo nombre@correo.com."
             clave.length < 6 -> "La contraseña necesita al menos 6 caracteres."
-            e.equals(CORREO_YA_REGISTRADO, ignoreCase = true) -> "Ese correo ya está registrado. Prueba iniciar sesión."
             else -> null
         }
-        if (error != null) return error
+        if (error != null) return onError(error)
 
-        usuario = Usuario(n, e, rol)
-        vista = null
-        tab = if (rol == Rol.RESPONSABLE) Tab.NEGOCIO else Tab.INICIO
-        mensaje = if (rol == Rol.RESPONSABLE) {
-            "Cuenta creada. Registra tu negocio para que lo revise un administrador."
-        } else {
-            "Cuenta creada. Ya puedes reservar y armar tu itinerario."
+        autenticar(onError) {
+            usuario = auth.registrar(n, e, clave, rol)
+            vista = null
+            tab = if (rol == Rol.RESPONSABLE) Tab.NEGOCIO else Tab.INICIO
+            mensaje = "Cuenta creada."
         }
-        return null
     }
 
-    fun entrar(correo: String, clave: String): String? {
+    fun entrar(correo: String, clave: String, onError: (String?) -> Unit) {
         val e = correo.trim()
-        if (e.isEmpty() || clave.isEmpty()) return "Escribe tu correo y contraseña."
+        if (e.isEmpty() || clave.isEmpty()) return onError("Escribe tu correo y contraseña.")
 
-        val rolDemo = when {
-            e.contains("admin", ignoreCase = true) -> Rol.ADMIN
-            e.contains("negocio", ignoreCase = true) -> Rol.RESPONSABLE
-            else -> Rol.TURISTA
+        autenticar(onError) {
+            usuario = auth.entrar(e, clave)
+            vista = null
+            tab = Tab.INICIO
+            mensaje = "Sesión iniciada."
         }
+    }
 
-        usuario = Usuario(e.substringBefore("@"), e, rolDemo)
-        vista = null
-        tab = Tab.INICIO
-        mensaje = "Sesión iniciada."
-        return null
+    private fun autenticar(onError: (String?) -> Unit, accion: suspend () -> Unit) {
+        if (cargando) return
+        cargando = true
+        onError(null)
+        viewModelScope.launch {
+            runCatching { accion() }.onFailure { onError(auth.mensajeDeError(it)) }
+            cargando = false
+        }
     }
 
     fun salir() {
+        auth.salir()
         usuario = null
         vista = Destino.Bienvenida
         tab = Tab.INICIO

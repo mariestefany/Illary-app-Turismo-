@@ -83,7 +83,7 @@ fun PedirScreen(onCrear: () -> Unit, onIngresar: () -> Unit, onAhoraNo: () -> Un
 fun RegistroScreen(
     onVolver: () -> Unit,
     onIrALogin: () -> Unit,
-    onRegistrar: (nombre: String, email: String, pass: String, rol: Rol) -> String?,
+    onRegistrar: (nombre: String, email: String, pass: String, rol: Rol, onError: (String?) -> Unit) -> Unit,
 ) {
     var paso by rememberSaveable { mutableIntStateOf(1) }
     var esNegocio by rememberSaveable { mutableStateOf(false) }
@@ -116,7 +116,7 @@ fun RegistroScreen(
             }
             ErrorTexto(error)
             Button(
-                onClick = { error = onRegistrar(nombre, correo, clave, if (esNegocio) Rol.RESPONSABLE else Rol.TURISTA) },
+                onClick = { onRegistrar(nombre, correo, clave, if (esNegocio) Rol.RESPONSABLE else Rol.TURISTA) { error = it } },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Crear cuenta") }
             TextButton(onClick = onIrALogin) { Text("Ya tengo cuenta") }
@@ -128,7 +128,7 @@ fun RegistroScreen(
 fun LoginScreen(
     onVolver: () -> Unit,
     onIrARegistro: () -> Unit,
-    onEntrar: (email: String, pass: String) -> String?,
+    onEntrar: (email: String, pass: String, onError: (String?) -> Unit) -> Unit,
 ) {
     var correo by rememberSaveable { mutableStateOf("") }
     var clave by rememberSaveable { mutableStateOf("") }
@@ -141,9 +141,7 @@ fun LoginScreen(
         Campo(correo, { correo = it }, "Correo", tipo = KeyboardType.Email)
         Campo(clave, { clave = it }, "Contraseña", tipo = KeyboardType.Password, oculto = true)
         ErrorTexto(error)
-        Button(onClick = { error = onEntrar(correo, clave) }, modifier = Modifier.fillMaxWidth()) { Text("Ingresar") }
+        Button(onClick = { onEntrar(correo, clave) { error = it } }, modifier = Modifier.fillMaxWidth()) { Text("Ingresar") }
         TextButton(onClick = onIrARegistro) { Text("No tengo cuenta, crear una") }
-        Spacer(Modifier.height(12.dp))
-        Apoyo("Demo: con cualquier correo entras como turista. Si contiene \"negocio\", como responsable; si contiene \"admin\", como administrador.")
     }
 }
