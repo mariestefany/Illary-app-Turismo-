@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "637224229620",
+    "project_id": "illari-9dfd5",
+    "storage_bucket": "illari-9dfd5.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:637224229620:android:e7301ea31aa497a98d5ca1",
+        "android_client_info": {
+          "package_name": "com.illary.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCN00F0FvnTGrqn3p6OeOxCBWaJEz2vjGA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
