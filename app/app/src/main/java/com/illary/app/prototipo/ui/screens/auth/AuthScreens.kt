@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -39,7 +41,10 @@ import com.illary.app.prototipo.ui.components.Titulo
 @Composable
 private fun Centrado(emoji: String, content: @Composable () -> Unit) {
     Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -83,6 +88,7 @@ fun PedirScreen(onCrear: () -> Unit, onIngresar: () -> Unit, onAhoraNo: () -> Un
 fun RegistroScreen(
     onVolver: () -> Unit,
     onIrALogin: () -> Unit,
+    cargando: Boolean = false,
     onRegistrar: (nombre: String, email: String, pass: String, rol: Rol, onError: (String?) -> Unit) -> Unit,
 ) {
     var paso by rememberSaveable { mutableIntStateOf(1) }
@@ -106,9 +112,9 @@ fun RegistroScreen(
             Titulo("Crea tu cuenta")
             Apoyo("Entrarás como ${if (esNegocio) "responsable de negocio" else "turista"}.")
             Spacer(Modifier.height(12.dp))
-            Campo(nombre, { nombre = it }, "Nombre")
-            Campo(correo, { correo = it }, "Correo", tipo = KeyboardType.Email)
-            Campo(clave, { clave = it }, "Contraseña", tipo = KeyboardType.Password, oculto = !verClave)
+            Campo(nombre, { nombre = it; error = null }, "Nombre")
+            Campo(correo, { correo = it; error = null }, "Correo", tipo = KeyboardType.Email)
+            Campo(clave, { clave = it; error = null }, "Contraseña", tipo = KeyboardType.Password, oculto = !verClave)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { verClave = !verClave }) { Text(if (verClave) "Ocultar contraseña" else "Mostrar contraseña") }
                 Spacer(Modifier.width(4.dp))
@@ -117,8 +123,9 @@ fun RegistroScreen(
             ErrorTexto(error)
             Button(
                 onClick = { onRegistrar(nombre, correo, clave, if (esNegocio) Rol.RESPONSABLE else Rol.TURISTA) { error = it } },
+                enabled = !cargando,
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Crear cuenta") }
+            ) { Text(if (cargando) "Creando cuenta..." else "Crear cuenta") }
             TextButton(onClick = onIrALogin) { Text("Ya tengo cuenta") }
         }
     }
@@ -128,20 +135,27 @@ fun RegistroScreen(
 fun LoginScreen(
     onVolver: () -> Unit,
     onIrARegistro: () -> Unit,
+    cargando: Boolean = false,
     onEntrar: (email: String, pass: String, onError: (String?) -> Unit) -> Unit,
 ) {
     var correo by rememberSaveable { mutableStateOf("") }
     var clave by rememberSaveable { mutableStateOf("") }
+    var verClave by rememberSaveable { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
 
     Pantalla {
         BotonVolver(onVolver)
         Titulo("Ingresar")
         Spacer(Modifier.height(12.dp))
-        Campo(correo, { correo = it }, "Correo", tipo = KeyboardType.Email)
-        Campo(clave, { clave = it }, "Contraseña", tipo = KeyboardType.Password, oculto = true)
+        Campo(correo, { correo = it; error = null }, "Correo", tipo = KeyboardType.Email)
+        Campo(clave, { clave = it; error = null }, "Contraseña", tipo = KeyboardType.Password, oculto = !verClave)
+        TextButton(onClick = { verClave = !verClave }) { Text(if (verClave) "Ocultar contraseña" else "Mostrar contraseña") }
         ErrorTexto(error)
-        Button(onClick = { onEntrar(correo, clave) { error = it } }, modifier = Modifier.fillMaxWidth()) { Text("Ingresar") }
+        Button(
+            onClick = { onEntrar(correo, clave) { error = it } },
+            enabled = !cargando,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (cargando) "Ingresando..." else "Ingresar") }
         TextButton(onClick = onIrARegistro) { Text("No tengo cuenta, crear una") }
     }
 }

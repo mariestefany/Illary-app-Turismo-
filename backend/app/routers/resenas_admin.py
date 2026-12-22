@@ -10,6 +10,27 @@ from app.schemas.schemas import ResenaCreate, ResenaOut
 router = APIRouter(tags=["Reseñas y Administración"])
 
 
+@router.get("/lugares/{lugar_id}/resenas", response_model=list[ResenaOut])
+def listar_resenas_lugar(
+    lugar_id: int,
+    db: Session = Depends(get_db),
+) -> list[ResenaOut]:
+    if not db.get(Lugar, lugar_id):
+        raise HTTPException(status_code=404, detail="Lugar no encontrado.")
+    rows = db.execute(
+        select(Resena, Usuario.nombre)
+        .join(Usuario, Usuario.id == Resena.usuario_id)
+        .where(Resena.lugar_id == lugar_id, Resena.estado == "publicado")
+        .order_by(Resena.id.desc())
+    ).all()
+    resultado: list[ResenaOut] = []
+    for resena, autor_nombre in rows:
+        out = ResenaOut.model_validate(resena)
+        out.autor_nombre = autor_nombre
+        resultado.append(out)
+    return resultado
+
+
 @router.post("/resenas", response_model=ResenaOut, status_code=status.HTTP_201_CREATED)
 def crear_resena(
     payload: ResenaCreate,
@@ -32,7 +53,9 @@ def crear_resena(
     db.add(review)
     db.commit()
     db.refresh(review)
-    return ResenaOut.model_validate(review)
+    out = ResenaOut.model_validate(review)
+    out.autor_nombre = current_user.nombre
+    return out
 
 
 @router.put("/admin/negocios/{lugar_id}/aprobar")

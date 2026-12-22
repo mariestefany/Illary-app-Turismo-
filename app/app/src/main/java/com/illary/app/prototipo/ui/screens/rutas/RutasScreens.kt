@@ -52,7 +52,7 @@ fun RutaDetalleScreen(
         ruta.lugarIds.forEachIndexed { i, id ->
             val l = lugares.firstOrNull { it.id == id } ?: return@forEachIndexed
             val historia = if (tieneHistoria(id)) " · 📖 con historia" else ""
-            Fila(l.emoji, "${9 + i * 2}:00 · ${l.nombre}", "${l.tipo}$historia", onClick = { onLugar(id) })
+            Fila(l.emoji, "${9 + i * 2}:00 · ${l.nombre}", "${l.tipo}$historia", imagenUrl = l.imagenUrl, onClick = { onLugar(id) })
         }
         Button(onClick = onVerEnMapa, modifier = Modifier.fillMaxWidth()) { Text("Ver en el mapa") }
         OutlinedButton(onClick = onUsar, modifier = Modifier.fillMaxWidth()) { Text("Usar como mi itinerario") }

@@ -65,7 +65,10 @@ fun IllariApp(vm: IllariViewModel = viewModel()) {
 
 @Composable
 private fun BarraInferior(vm: IllariViewModel) {
-    NavigationBar {
+    NavigationBar(
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp,
+    ) {
         vm.pestanas.forEach { pestana ->
             NavigationBarItem(
                 selected = vm.vista == null && vm.tab == pestana,
@@ -80,13 +83,14 @@ private fun BarraInferior(vm: IllariViewModel) {
 @Composable
 private fun Aviso(texto: String, modifier: Modifier = Modifier) {
     Surface(
-        modifier = modifier.padding(12.dp),
-        shape = RoundedCornerShape(12.dp),
+        modifier = modifier.padding(16.dp),
+        shape = RoundedCornerShape(14.dp),
+        shadowElevation = 4.dp,
         color = MaterialTheme.colorScheme.inverseSurface,
     ) {
         Text(
             text = texto,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             color = MaterialTheme.colorScheme.inverseOnSurface,
         )
     }
@@ -112,12 +116,14 @@ private fun Contenido(vm: IllariViewModel) {
         Destino.Registro -> RegistroScreen(
             onVolver = { vm.abrir(Destino.Bienvenida) },
             onIrALogin = { vm.abrir(Destino.Login) },
+            cargando = vm.autenticadoCargando,
             onRegistrar = vm::registrar,
         )
 
         Destino.Login -> LoginScreen(
             onVolver = { vm.abrir(Destino.Bienvenida) },
             onIrARegistro = { vm.abrir(Destino.Registro) },
+            cargando = vm.autenticadoCargando,
             onEntrar = vm::entrar,
         )
 
@@ -127,10 +133,20 @@ private fun Contenido(vm: IllariViewModel) {
                 resenas = vm.resenas.filter { it.lugarId == lugar.id },
                 promedio = vm.promedio(lugar.id),
                 tieneHistoria = vm.tieneHistoria(lugar.id),
+                esFavorito = vm.esFavorito(lugar.id),
+                estaAutenticado = vm.usuario != null,
+                cargandoResenas = vm.cargandoResenas,
+                enviandoResena = vm.enviandoResena,
+                errorResenas = vm.errorResenas,
                 onVolver = vm::volver,
+                onToggleFavorito = { vm.alternarFavorito(lugar.id) },
                 onHistoria = { vm.abrir(Destino.Historia(lugar.id)) },
                 onReservar = { vm.reservar(lugar.id) },
                 onItinerario = { vm.agregarParada(lugar.id) },
+                onReintentarResenas = { vm.cargarResenasLugar(lugar.id) },
+                onPublicarResena = { puntaje, comentario, onError, onExito ->
+                    vm.publicarResenaEnApi(lugar.id, puntaje, comentario, onError, onExito)
+                },
                 onEscribirResena = { vm.escribirResena(lugar.id) },
             )
         }
@@ -192,6 +208,16 @@ private fun ContenidoTab(vm: IllariViewModel) {
         Tab.INICIO -> InicioScreen(
             lugares = vm.lugares,
             rutas = vm.rutas,
+            consulta = vm.consultaInicio,
+            tipo = vm.tipoInicio,
+            cargando = vm.cargandoLugares,
+            cargandoMas = vm.cargandoMasLugares,
+            hayMas = vm.hayMasLugares,
+            error = vm.errorLugares,
+            onConsultaChange = vm::cambiarConsultaInicio,
+            onTipoChange = vm::cambiarTipoInicio,
+            onReintentar = vm::reintentarLugares,
+            onCargarMas = vm::cargarMasLugares,
             promedio = vm::promedio,
             tieneHistoria = vm::tieneHistoria,
             onLugar = { vm.abrir(Destino.Detalle(it)) },
@@ -211,8 +237,15 @@ private fun ContenidoTab(vm: IllariViewModel) {
         )
 
         Tab.ITINERARIO -> ItinerarioScreen(
-            paradas = vm.paradas,
+            itinerarios = vm.itinerarios,
+            itinerarioActivo = vm.itinerarioActivo(),
             lugares = vm.lugares,
+            cargando = vm.cargandoItinerarios,
+            error = vm.errorItinerarios,
+            onReintentar = vm::cargarItinerarios,
+            onSeleccionar = vm::seleccionarItinerario,
+            onCrear = vm::crearItinerario,
+            onEliminar = vm::eliminarItinerario,
             onSubir = { vm.mover(it, -1) },
             onBajar = { vm.mover(it, 1) },
             onQuitar = vm::quitarParada,
@@ -228,6 +261,10 @@ private fun ContenidoTab(vm: IllariViewModel) {
         Tab.PERFIL -> usuario?.let {
             PerfilScreen(
                 usuario = it,
+                favoritos = vm.favoritosLugares,
+                cargandoFavoritos = vm.cargandoFavoritos,
+                onLugar = { id -> vm.abrir(Destino.Detalle(id)) },
+                onQuitarFavorito = vm::alternarFavorito,
                 onMisReservas = { vm.irTab(Tab.RESERVAS) },
                 onMiNegocio = { vm.irTab(Tab.NEGOCIO) },
                 onAdmin = { vm.irTab(Tab.ADMIN) },
@@ -237,7 +274,12 @@ private fun ContenidoTab(vm: IllariViewModel) {
 
         Tab.NEGOCIO -> NegocioScreen(
             misNegocios = vm.misNegocios(),
+            cargando = vm.cargandoNegocios,
+            guardando = vm.guardandoNegocio,
+            errorCarga = vm.errorNegocios,
+            onReintentar = vm::cargarMisNegocios,
             onCrear = vm::crearNegocio,
+            onEditar = vm::editarNegocio,
         )
 
         Tab.ADMIN -> AdminScreen(

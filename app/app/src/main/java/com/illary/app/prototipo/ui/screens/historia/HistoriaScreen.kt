@@ -34,7 +34,7 @@ fun HistoriaScreen(lugar: Lugar, capitulos: List<Capitulo>, onVolver: () -> Unit
 
     Pantalla {
         BotonVolver(onVolver)
-        Portada(lugar.emoji)
+        Portada(lugar.emoji, lugar.imagenUrl)
         Spacer(Modifier.height(12.dp))
         Apoyo("${lugar.nombre}, capítulo ${i + 1} de ${capitulos.size}")
         Titulo(cap.titulo)

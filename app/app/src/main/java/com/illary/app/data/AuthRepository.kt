@@ -1,54 +1,90 @@
 package com.illary.app.data
 
-import com.google.firebase.FirebaseNetworkException
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
-import com.google.firebase.auth.FirebaseAuthUserCollisionException
-import com.google.firebase.firestore.FirebaseFirestore
+import com.illary.app.data.api.ApiErrors
+import com.illary.app.data.api.IllariApi
+import com.illary.app.data.api.LoginRequestDto
+import com.illary.app.data.api.RegistroRequestDto
+import com.illary.app.data.api.SessionStore
+import com.illary.app.data.api.mapearRolABackend
+import com.illary.app.data.api.mapearRolDesdeBackend
 import com.illary.app.prototipo.model.Rol
 import com.illary.app.prototipo.model.Usuario
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.flow.SharedFlow
+import retrofit2.HttpException
 
 @Singleton
-class AuthRepository @Inject constructor() {
+class AuthRepository @Inject constructor(
+    private val api: IllariApi,
+    private val sessionStore: SessionStore,
+) {
+    val sesionExpirada: SharedFlow<Unit> = sessionStore.sesionExpirada
 
-    private val auth = FirebaseAuth.getInstance()
-    private val usuarios = FirebaseFirestore.getInstance().collection("usuarios")
+    @Volatile
+    var usuarioIdActual: Int? = null
+        private set
 
     suspend fun registrar(nombre: String, correo: String, clave: String, rol: Rol): Usuario {
-        val cuenta = auth.createUserWithEmailAndPassword(correo, clave).await().user!!
-        try {
-            usuarios.document(cuenta.uid)
-                .set(mapOf("nombre" to nombre, "email" to correo, "rol" to rol.name))
-                .await()
-        } catch (e: Exception) {
-            cuenta.delete().await()
-            throw e
-        }
-        return Usuario(nombre, correo, rol)
+        val response = api.registro(
+            RegistroRequestDto(
+                nombre = nombre.trim(),
+                email = correo.trim().lowercase(),
+                password = clave,
+                rol = mapearRolABackend(rol),
+            )
+        )
+        sessionStore.guardar(response.accessToken, response.usuario)
+        usuarioIdActual = response.usuario.id
+        return Usuario(
+            nombre = response.usuario.nombre,
+            email = response.usuario.email,
+            rol = mapearRolDesdeBackend(response.usuario.rol),
+        )
     }
 
     suspend fun entrar(correo: String, clave: String): Usuario {
-        auth.signInWithEmailAndPassword(correo, clave).await()
-        return usuarioActual()!!
+        val response = api.login(
+            LoginRequestDto(
+                email = correo.trim().lowercase(),
+                password = clave,
+            )
+        )
+        sessionStore.guardar(response.accessToken, response.usuario)
+        usuarioIdActual = response.usuario.id
+        return Usuario(
+            nombre = response.usuario.nombre,
+            email = response.usuario.email,
+            rol = mapearRolDesdeBackend(response.usuario.rol),
+        )
     }
 
     suspend fun usuarioActual(): Usuario? {
-        val cuenta = auth.currentUser ?: return null
-        val datos = usuarios.document(cuenta.uid).get().await()
-        val correo = cuenta.email.orEmpty()
-        val rol = Rol.entries.firstOrNull { it.name == datos.getString("rol") } ?: Rol.TURISTA
-        return Usuario(datos.getString("nombre") ?: correo.substringBefore("@"), correo, rol)
+        val guardada = sessionStore.leerSesion() ?: return null
+        usuarioIdActual = guardada.id
+        return try {
+            val dto = api.me()
+            sessionStore.actualizarUsuario(dto)
+            usuarioIdActual = dto.id
+            Usuario(dto.nombre, dto.email, mapearRolDesdeBackend(dto.rol))
+        } catch (e: HttpException) {
+            if (e.code() == 401) {
+                sessionStore.limpiar()
+                usuarioIdActual = null
+                null
+            } else {
+                guardada.usuario
+            }
+        } catch (_: Exception) {
+            // Sin conexión temporal: conserva sesión local hasta la siguiente petición
+            guardada.usuario
+        }
     }
 
-    fun salir() = auth.signOut()
-
-    fun mensajeDeError(error: Throwable): String = when (error) {
-        is FirebaseAuthUserCollisionException -> "Ese correo ya está registrado. Prueba iniciar sesión."
-        is FirebaseAuthInvalidCredentialsException -> "Correo o contraseña incorrectos."
-        is FirebaseNetworkException -> "No hay conexión a internet."
-        else -> "No se pudo completar: ${error.localizedMessage}"
+    suspend fun salir() {
+        usuarioIdActual = null
+        sessionStore.limpiar()
     }
+
+    fun mensajeDeError(error: Throwable): String = ApiErrors.mensajeDeError(error)
 }

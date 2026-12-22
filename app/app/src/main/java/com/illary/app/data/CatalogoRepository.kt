@@ -1,151 +1,127 @@
 package com.illary.app.data
 
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.Query
+import com.illary.app.data.api.IllariApi
+import com.illary.app.data.api.ItinerarioCreateDto
+import com.illary.app.data.api.NegocioRequestDto
+import com.illary.app.data.api.ParadaCreateDto
+import com.illary.app.data.api.ParadasReordenarDto
+import com.illary.app.data.api.ResenaCreateDto
+import com.illary.app.data.api.aModelo
+import com.illary.app.prototipo.model.Capitulo
+import com.illary.app.prototipo.model.Itinerario
 import com.illary.app.prototipo.model.Lugar
+import com.illary.app.prototipo.model.Parada
 import com.illary.app.prototipo.model.Resena
-import com.illary.app.prototipo.model.Reserva
-import com.illary.app.prototipo.model.Rol
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.tasks.await
 
-/** Negocios, reseñas y reservas guardados en Firestore. */
+/** Repositorio del catálogo conectado a la API REST de Illari (FastAPI). */
 @Singleton
-class CatalogoRepository @Inject constructor() {
-
-    private val db = FirebaseFirestore.getInstance()
-    private val auth = FirebaseAuth.getInstance()
-    private val lugares = db.collection("lugares")
-    private val resenas = db.collection("resenas")
-    private val reservas = db.collection("reservas")
-
-    private val uid: String?
-        get() = auth.currentUser?.uid
-
-    private fun <T> escuchar(consulta: Query, convertir: (DocumentSnapshot) -> T): Flow<List<T>> =
-        callbackFlow {
-            val registro = consulta.addSnapshotListener { datos, error ->
-                if (error != null) close(error)
-                else trySend(datos!!.documents.map(convertir))
-            }
-            awaitClose { registro.remove() }
+class CatalogoRepository @Inject constructor(
+    private val api: IllariApi,
+    private val auth: AuthRepository,
+) {
+    suspend fun listarLugares(
+        q: String? = null,
+        tipo: String? = null,
+        page: Int = 1,
+        size: Int = 10,
+    ): List<Lugar> {
+        val tipoApi = when (tipo?.lowercase()) {
+            null, "", "todos" -> null
+            "hotel" -> "hospedaje"
+            else -> tipo.lowercase()
         }
-
-    fun observarLugares(rol: Rol): Flow<List<Lugar>> {
-        if (rol == Rol.ADMIN) return escuchar(lugares, ::aLugar)
-
-        val publicados = escuchar(lugares.whereEqualTo("estado", "publicado"), ::aLugar)
-        val usuario = uid ?: return publicados
-        val propios = escuchar(lugares.whereEqualTo("duenoUid", usuario), ::aLugar)
-
-        return combine(publicados, propios) { a, b -> (a + b).distinctBy { it.id } }
+        val query = q?.trim()?.takeIf { it.isNotEmpty() }
+        val userId = auth.usuarioIdActual
+        return api.listarLugares(q = query, tipo = tipoApi, page = page, size = size)
+            .map { it.aModelo(userId) }
     }
 
-    fun observarResenas(rol: Rol): Flow<List<Resena>> =
-        if (rol == Rol.ADMIN) escuchar(resenas, ::aResena)
-        else escuchar(resenas.whereEqualTo("estado", "publicado"), ::aResena)
+    suspend fun detalleLugar(id: Int): Lugar =
+        api.detalleLugar(id).aModelo(auth.usuarioIdActual)
 
-    fun observarReservas(rol: Rol): Flow<List<Reserva>> {
-        val usuario = uid ?: return flowOf(emptyList())
-        val campo = if (rol == Rol.RESPONSABLE) "duenoUid" else "clienteUid"
-        return escuchar(reservas.whereEqualTo(campo, usuario), ::aReserva)
+    suspend fun capitulosLugar(id: Int): List<Capitulo> =
+        api.capitulosLugar(id).map { it.aModelo() }
+
+    suspend fun listarResenasLugar(lugarId: Int): List<Resena> =
+        api.listarResenasLugar(lugarId).map { it.aModelo() }
+
+    suspend fun crearResena(lugarId: Int, puntaje: Int, comentario: String): Resena =
+        api.crearResena(ResenaCreateDto(lugarId, puntaje, comentario.trim())).aModelo()
+
+    suspend fun listarFavoritos(): List<Int> =
+        api.listarFavoritos()
+
+    suspend fun listarFavoritosLugares(): List<Lugar> =
+        api.listarFavoritosLugares().map { it.aModelo(auth.usuarioIdActual) }
+
+    suspend fun agregarFavorito(lugarId: Int) {
+        api.agregarFavorito(lugarId)
     }
 
-    suspend fun crearLugar(lugar: Lugar) {
-        lugares.document(lugar.id.toString()).set(
-            mapOf(
-                "id" to lugar.id,
-                "nombre" to lugar.nombre,
-                "tipo" to lugar.tipo,
-                "emoji" to lugar.emoji,
-                "descripcion" to lugar.descripcion,
-                "estado" to lugar.estado,
-                "duenoUid" to uid,
-                "x" to lugar.x.toDouble(),
-                "y" to lugar.y.toDouble(),
-            )
-        ).await()
+    suspend fun quitarFavorito(lugarId: Int) {
+        api.quitarFavorito(lugarId)
     }
 
-    suspend fun aprobarLugar(id: Int) {
-        lugares.document(id.toString()).update("estado", "publicado").await()
+    suspend fun listarItinerarios(): List<Itinerario> =
+        api.listarItinerarios().map { it.aModelo() }
+
+    suspend fun crearItinerario(nombre: String, fecha: String): Itinerario =
+        api.crearItinerario(ItinerarioCreateDto(nombre.trim(), fecha.trim())).aModelo()
+
+    suspend fun eliminarItinerario(id: Int) {
+        api.eliminarItinerario(id)
     }
 
-    /** Un usuario solo puede dejar una reseña por lugar. */
-    suspend fun publicarResena(resena: Resena) {
-        val documento = resenas.document("${resena.lugarId}_$uid")
-        documento.set(
-            mapOf(
-                "id" to resena.id,
-                "lugarId" to resena.lugarId,
-                "autor" to resena.autor,
-                "puntaje" to resena.puntaje,
-                "comentario" to resena.comentario,
-                "estado" to resena.estado,
-            )
-        ).await()
+    suspend fun agregarParada(itinerarioId: Int, lugarId: Int, horaSugerida: String = "09:00"): Parada =
+        api.agregarParada(itinerarioId, ParadaCreateDto(lugarId, horaSugerida)).aModelo()
+
+    suspend fun quitarParada(itinerarioId: Int, lugarId: Int) {
+        api.quitarParada(itinerarioId, lugarId)
     }
 
-    suspend fun ocultarResena(id: Int) {
-        resenas.whereEqualTo("id", id).get().await().documents.forEach {
-            it.reference.update("estado", "oculto").await()
-        }
-    }
+    suspend fun reordenarParadas(itinerarioId: Int, lugarIds: List<Int>): List<Parada> =
+        api.reordenarParadas(itinerarioId, ParadasReordenarDto(lugarIds)).map { it.aModelo() }
 
-    suspend fun crearReserva(reserva: Reserva) {
-        val lugar = lugares.whereEqualTo("id", reserva.lugarId)
-            .whereEqualTo("estado", "publicado").get().await().documents.firstOrNull()
+    suspend fun listarMisNegocios(): List<Lugar> =
+        api.listarMisNegocios().map { it.aModelo(auth.usuarioIdActual) }
 
-        reservas.document(reserva.id.toString()).set(
-            mapOf(
-                "id" to reserva.id,
-                "lugarId" to reserva.lugarId,
-                "fecha" to reserva.fecha,
-                "personas" to reserva.personas,
-                "nota" to reserva.nota,
-                "estado" to reserva.estado,
-                "clienteUid" to uid,
-                "duenoUid" to lugar?.getString("duenoUid").orEmpty(),
-            )
-        ).await()
-    }
+    suspend fun registrarNegocio(
+        nombre: String,
+        tipo: String,
+        descripcion: String,
+        direccion: String,
+        horario: String,
+        contacto: String,
+    ): Lugar = api.registrarNegocio(
+        NegocioRequestDto(
+            nombre = nombre.trim(),
+            tipo = if (tipo.lowercase() == "hotel") "hospedaje" else tipo.lowercase(),
+            descripcion = descripcion.trim(),
+            direccion = direccion.trim().ifBlank { "Puno, Perú" },
+            horario = horario.trim(),
+            contacto = contacto.trim(),
+        )
+    ).aModelo(auth.usuarioIdActual)
 
-    suspend fun cambiarEstadoReserva(id: Int, estado: String) {
-        reservas.document(id.toString()).update("estado", estado).await()
-    }
-
-    private fun DocumentSnapshot.entero(campo: String) = getLong(campo)?.toInt() ?: 0
-
-    private fun DocumentSnapshot.texto(campo: String) = getString(campo).orEmpty()
-
-    // duenoId = 1 significa "es mío", igual que en las pantallas
-    private fun aLugar(d: DocumentSnapshot) = Lugar(
-        id = d.entero("id"),
-        nombre = d.texto("nombre"),
-        tipo = d.texto("tipo"),
-        emoji = d.texto("emoji"),
-        descripcion = d.texto("descripcion"),
-        estado = d.texto("estado"),
-        duenoId = if (uid != null && d.getString("duenoUid") == uid) 1 else 0,
-        x = d.getDouble("x")?.toFloat() ?: 0.5f,
-        y = d.getDouble("y")?.toFloat() ?: 0.5f,
-    )
-
-    private fun aResena(d: DocumentSnapshot) = Resena(
-        d.entero("id"), d.entero("lugarId"), d.texto("autor"),
-        d.entero("puntaje"), d.texto("comentario"), d.texto("estado"),
-    )
-
-    private fun aReserva(d: DocumentSnapshot) = Reserva(
-        d.entero("id"), d.entero("lugarId"), d.texto("fecha"),
-        d.entero("personas"), d.texto("nota"), d.texto("estado"),
-    )
+    suspend fun editarNegocio(
+        id: Int,
+        nombre: String,
+        tipo: String,
+        descripcion: String,
+        direccion: String,
+        horario: String,
+        contacto: String,
+    ): Lugar = api.editarNegocio(
+        id = id,
+        body = NegocioRequestDto(
+            nombre = nombre.trim(),
+            tipo = if (tipo.lowercase() == "hotel") "hospedaje" else tipo.lowercase(),
+            descripcion = descripcion.trim(),
+            direccion = direccion.trim().ifBlank { "Puno, Perú" },
+            horario = horario.trim(),
+            contacto = contacto.trim(),
+        )
+    ).aModelo(auth.usuarioIdActual)
 }

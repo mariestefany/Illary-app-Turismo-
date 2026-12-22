@@ -17,8 +17,10 @@ private val DarkColorScheme = darkColorScheme(
     onBackground = TextoNoche,
     surface = SuperficieNoche,
     onSurface = TextoNoche,
+    surfaceVariant = Color(0xFF2B2240),
     onSurfaceVariant = GrisNoche,
     outline = BordeNoche,
+    error = Color(0xFFFF8A80),
 )
 
 private val LightColorScheme = lightColorScheme(
@@ -31,8 +33,10 @@ private val LightColorScheme = lightColorScheme(
     onBackground = Tinta,
     surface = Color.White,
     onSurface = Tinta,
+    surfaceVariant = Color(0xFFF0EBF9),
     onSurfaceVariant = Gris,
     outline = Borde,
+    error = Color(0xFFB3261E),
 )
 
 @Composable

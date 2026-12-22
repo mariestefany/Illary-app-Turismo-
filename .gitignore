@@ -5,6 +5,7 @@ app/build/
 app/app/build/
 app/.gradle/
 app/.idea/
+app/.kotlin/
 *.iml
 local.properties
 app/local.properties
@@ -22,6 +23,7 @@ __pycache__/
 venv/
 .env
 backend/.env
+backend/*.db
 
 # OS
 .DS_Store

@@ -1,10 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
 from app.db.database import get_db
-from app.models.models import Favorito, Lugar, Usuario
+from app.models.models import Favorito, Lugar, Resena, Usuario
+from app.schemas.schemas import LugarOut
 
 router = APIRouter(prefix="/favoritos", tags=["Favoritos"])
 
@@ -16,6 +17,31 @@ def listar_favoritos(
 ) -> list[int]:
     stmt = select(Favorito.lugar_id).where(Favorito.usuario_id == current_user.id)
     return list(db.scalars(stmt).all())
+
+
+@router.get("/lugares", response_model=list[LugarOut])
+def listar_favoritos_lugares(
+    current_user: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[LugarOut]:
+    stmt = (
+        select(Lugar)
+        .join(Favorito, Favorito.lugar_id == Lugar.id)
+        .where(Favorito.usuario_id == current_user.id)
+        .order_by(Lugar.nombre)
+    )
+    resultado: list[LugarOut] = []
+    for lugar in db.scalars(stmt).all():
+        avg_rating = db.scalar(
+            select(func.coalesce(func.avg(Resena.puntaje), 0.0)).where(
+                Resena.lugar_id == lugar.id,
+                Resena.estado == "publicado",
+            )
+        )
+        out = LugarOut.model_validate(lugar)
+        out.promedio_puntaje = round(float(avg_rating or 0.0), 2)
+        resultado.append(out)
+    return resultado
 
 
 @router.post("/{lugar_id}", status_code=status.HTTP_201_CREATED)
